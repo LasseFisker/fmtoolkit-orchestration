@@ -1,0 +1,40 @@
+services:
+  fm-live:
+    build:
+      context: ../services/fmlive-service/python-poc
+    container_name: fmtoolkit-fm-live
+    ports:
+      - "8765:8765"
+    environment:
+      FMLIVE_BRIDGE_DIR: /fm-live-bridge
+      FMLIVE_BRIDGE_HOST_DIR: "${USERPROFILE}\\Documents\\Sports Interactive\\Football Manager 2026\\FmLiveBridge"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - "${USERPROFILE}/Documents/Sports Interactive/Football Manager 2026/FmLiveBridge:/fm-live-bridge"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+    container_name: fmtoolkit-frontend
+    depends_on:
+      fm-live:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      FM_LIVE_BRIDGE_URL: http://fm-live:8765
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+      - /app/.next
+    restart: unless-stopped

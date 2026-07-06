@@ -1,4 +1,43 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fmtoolkit-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: fmtoolkit
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - fmtoolkit-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d fmtoolkit"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ../backend
+    container_name: fmtoolkit-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      FMTOOLKIT_DATABASE_URL: postgresql://postgres:postgres@postgres:5432/fmtoolkit
+      PYTHONUNBUFFERED: "1"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
   fm-live:
     build:
       context: ../services/fmlive-service/python-poc
@@ -24,11 +63,16 @@ services:
       context: ../frontend
     container_name: fmtoolkit-frontend
     depends_on:
+      backend:
+        condition: service_healthy
       fm-live:
         condition: service_healthy
     ports:
       - "3000:3000"
     environment:
+      SEASON_DATA_SERVICE_URL: http://backend:8000
+      NEXT_PUBLIC_SEASON_DATA_SERVICE_URL: http://localhost:8000
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
       FM_LIVE_BRIDGE_URL: http://fm-live:8765
       NODE_ENV: development
       NEXT_TELEMETRY_DISABLED: "1"
@@ -38,3 +82,6 @@ services:
       - /app/node_modules
       - /app/.next
     restart: unless-stopped
+
+volumes:
+  fmtoolkit-postgres-data:

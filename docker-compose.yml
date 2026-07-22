@@ -1,4 +1,33 @@
 services:
+  ollama:
+    image: ollama/ollama:0.11.4
+    container_name: fmtoolkit-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - fmtoolkit-ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  ollama-model:
+    image: ollama/ollama:0.11.4
+    container_name: fmtoolkit-ollama-model
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen2.5:3b}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - 'ollama show "$${LOCAL_LLM_MODEL}" >/dev/null 2>&1 || ollama pull "$${LOCAL_LLM_MODEL}"'
+    restart: "no"
+
   postgres:
     image: postgres:16-alpine
     container_name: fmtoolkit-postgres
@@ -25,10 +54,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      ollama-model:
+        condition: service_completed_successfully
     ports:
       - "8000:8000"
     environment:
       FMTOOLKIT_DATABASE_URL: postgresql://postgres:postgres@postgres:5432/fmtoolkit
+      FMTOOLKIT_LOCAL_LLM_BASE_URL: http://ollama:11434/v1
+      FMTOOLKIT_LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen2.5:3b}
       PYTHONUNBUFFERED: "1"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()"]
@@ -67,6 +100,8 @@ services:
         condition: service_healthy
       fm-live:
         condition: service_healthy
+      ollama-model:
+        condition: service_completed_successfully
     ports:
       - "3000:3000"
     environment:
@@ -74,6 +109,8 @@ services:
       NEXT_PUBLIC_SEASON_DATA_SERVICE_URL: http://localhost:8000
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
       FM_LIVE_BRIDGE_URL: http://fm-live:8765
+      LOCAL_LLM_BASE_URL: http://ollama:11434/v1
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen2.5:3b}
       NODE_ENV: development
       NEXT_TELEMETRY_DISABLED: "1"
       WATCHPACK_POLLING: "true"
@@ -85,3 +122,4 @@ services:
 
 volumes:
   fmtoolkit-postgres-data:
+  fmtoolkit-ollama-data:
